@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}MicroCredito{% endblock %}</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <h1>MicroCredito</h1>
+            <small>Sistema de Gestao</small>
+        </div>
+        <nav>
+            <a href="/" class="{% if request.url.path == '/' %}active{% endif %}">Dashboard</a>
+            <a href="/clientes" class="{% if request.url.path == '/clientes' %}active{% endif %}">Clientes</a>
+            <a href="/emprestimos" class="{% if request.url.path == '/emprestimos' %}active{% endif %}">Emprestimos</a>
+            <a href="/pagamentos" class="{% if request.url.path == '/pagamentos' %}active{% endif %}">Pagamentos</a>
+        </nav>
+    </aside>
+    <main class="main-content">
+        {% block content %}{% endblock %}
+    </main>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

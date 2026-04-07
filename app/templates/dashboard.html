@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Dashboard - MicroCredito{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h2>Dashboard Financeiro</h2>
+    <p>Visao geral do portfolio de microcredito</p>
+</div>
+
+<div class="kpi-grid">
+    <div class="kpi-card kpi-blue">
+        <div class="kpi-label">Total Emprestado</div>
+        <div class="kpi-value" id="kpi-emprestado">--</div>
+        <div class="kpi-sub" id="kpi-ativos">0 emprestimos ativos</div>
+    </div>
+    <div class="kpi-card kpi-green">
+        <div class="kpi-label">Total Recebido</div>
+        <div class="kpi-value" id="kpi-recebido">--</div>
+        <div class="kpi-sub" id="kpi-clientes">0 clientes ativos</div>
+    </div>
+    <div class="kpi-card kpi-red">
+        <div class="kpi-label">Total em Atraso</div>
+        <div class="kpi-value" id="kpi-atrasado">--</div>
+        <div class="kpi-sub" id="kpi-atrasados-count">0 emprestimos atrasados</div>
+    </div>
+    <div class="kpi-card kpi-yellow">
+        <div class="kpi-label">Taxa Inadimplencia</div>
+        <div class="kpi-value" id="kpi-taxa">--</div>
+        <div class="kpi-sub" id="kpi-juros">Juros de atraso: 0.00</div>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+    <div class="chart-container">
+        <h3>Distribuicao por Estado</h3>
+        <canvas id="statusChart"></canvas>
+    </div>
+    <div class="table-container" style="margin-bottom:0">
+        <table>
+            <thead>
+                <tr>
+                    <th>Metrica</th>
+                    <th>Valor</th>
+                </tr>
+            </thead>
+            <tbody id="stats-table">
+                <tr><td>Emprestimos Ativos</td><td id="stat-ativos">-</td></tr>
+                <tr><td>Emprestimos Atrasados</td><td id="stat-atrasados">-</td></tr>
+                <tr><td>Clientes Ativos</td><td id="stat-clientes">-</td></tr>
+                <tr><td>Total Pendente</td><td id="stat-pendente">-</td></tr>
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDashboard() {
+    const res = await fetch('/api/dashboard/stats');
+    const data = await res.json();
+
+    document.getElementById('kpi-emprestado').textContent =
+        'MTz ' + data.total_emprestado.toLocaleString('pt-MZ', {minimumFractionDigits: 2});
+    document.getElementById('kpi-recebido').textContent =
+        'MTz ' + data.total_recebido.toLocaleString('pt-MZ', {minimumFractionDigits: 2});
+    document.getElementById('kpi-atrasado').textContent =
+        'MTz ' + data.total_atrasado.toLocaleString('pt-MZ', {minimumFractionDigits: 2});
+    document.getElementById('kpi-taxa').textContent =
+        data.taxa_inadimplencia + '%';
+
+    document.getElementById('kpi-ativos').textContent = data.numero_emprestimos_ativos + ' emprestimos ativos';
+    document.getElementById('kpi-atrasados-count').textContent = data.numero_emprestimos_atrasados + ' emprestimos atrasados';
+    document.getElementById('kpi-clientes').textContent = data.numero_clientes_ativos + ' clientes ativos';
+    document.getElementById('kpi-juros').textContent = 'Juros atraso: MTz ' + data.total_juros_atraso.toFixed(2);
+
+    document.getElementById('stat-ativos').textContent = data.numero_emprestimos_ativos;
+    document.getElementById('stat-atrasados').textContent = data.numero_emprestimos_atrasados;
+    document.getElementById('stat-clientes').textContent = data.numero_clientes_ativos;
+    document.getElementById('stat-pendente').textContent = 'MTz ' + data.total_pendente.toFixed(2);
+
+    if (data.distribuicao_status) {
+        const labels = Object.keys(data.distribuicao_status);
+        const values = Object.values(data.distribuicao_status);
+        const colors = {
+            'ativo': '#22c55e', 'pendente': '#eab308', 'atrasado': '#ef4444',
+            'pago': '#3b82f6', 'rejeitado': '#6b7280', 'aprovado': '#a855f7',
+        };
+
+        new Chart(document.getElementById('statusChart'), {
+            type: 'doughnut',
+            data: {
+                labels: labels,
+                datasets: [{
+                    data: values,
+                    backgroundColor: labels.map(l => colors[l] || '#94a3b8'),
+                    borderWidth: 0,
+                }]
+            },
+            options: {
+                plugins: {
+                    legend: { position: 'bottom', labels: { color: '#94a3b8', font: { size: 11 } } }
+                }
+            }
+        });
+    }
+}
+
+document.addEventListener('DOMContentLoaded', loadDashboard);
+</script>
+{% endblock %}

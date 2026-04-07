@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}Pagamentos - MicroCredito{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:center;">
+    <div>
+        <h2>Pagamentos</h2>
+        <p>Registro e controle de pagamentos</p>
+    </div>
+    <div style="display:flex;gap:8px;">
+        <button class="btn btn-primary" onclick="openPaymentModal()">+ Registrar Pagamento</button>
+        <button class="btn btn-danger" onclick="applyLateFees()">Aplicar Juros Atraso</button>
+    </div>
+</div>
+
+<div class="kpi-grid" style="grid-template-columns: repeat(2, 1fr);">
+    <div class="kpi-card kpi-red">
+        <div class="kpi-label">Parcelas em Atraso</div>
+        <div class="kpi-value" id="kpi-overdue-count">--</div>
+    </div>
+    <div class="kpi-card kpi-yellow">
+        <div class="kpi-label">Total Juros de Atraso</div>
+        <div class="kpi-value" id="kpi-overdue-interest">--</div>
+    </div>
+</div>
+
+<h3 style="margin: 16px 0 8px;">Parcelas em Atraso</h3>
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>Cliente</th>
+                <th>Parcela</th>
+                <th>Valor Devido</th>
+                <th>Juros</th>
+                <th>Total</th>
+                <th>Dias Atraso</th>
+                <th>Vencimento</th>
+                <th>Acoes</th>
+            </tr>
+        </thead>
+        <tbody id="overdueTable"></tbody>
+    </table>
+</div>
+
+<h3 style="margin: 16px 0 8px;">Todos os Pagamentos</h3>
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>Emprestimo</th>
+                <th>Parcela</th>
+                <th>Devido</th>
+                <th>Pago</th>
+                <th>Vencimento</th>
+                <th>Estado</th>
+                <th>Juros</th>
+            </tr>
+        </thead>
+        <tbody id="paymentsTable"></tbody>
+    </table>
+</div>
+
+<div class="modal-overlay" id="paymentModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>Registrar Pagamento</h3>
+            <button class="modal-close" onclick="closePaymentModal()">&times;</button>
+        </div>
+        <form onsubmit="savePayment(event)">
+            <div class="form-group"><label>Emprestimo *</label><select id="p_loan" required onchange="loadInstallments()"></select></div>
+            <div class="form-group"><label>Parcela *</label><select id="p_installment" required></select></div>
+            <div class="form-group"><label>Valor (MTz) *</label><input type="number" step="0.01" id="p_valor" required></div>
+            <button type="submit" class="btn btn-success">Registrar Pagamento</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activeLoans = [];
+
+async function loadData() {
+    const [oRes, pRes, lRes] = await Promise.all([
+        fetch('/api/payments/overdue'),
+        fetch('/api/payments'),
+        fetch('/api/loans?status=ativo&status=atrasado'),
+    ]);
+    const overdue = await oRes.json();
+    const payments = await pRes.json();
+    const loans = await lRes.json();
+    activeLoans = loans;
+
+    document.getElementById('kpi-overdue-count').textContent = overdue.length;
+    const totalInterest = overdue.reduce((s, o) => s + o.juros_atraso, 0);
+    document.getElementById('kpi-overdue-interest').textContent = 'MTz ' + totalInterest.toFixed(2);
+
+    document.getElementById('overdueTable').innerHTML = overdue.map(o => `
+        <tr>
+            <td>${o.cliente}</td>
+            <td>${o.parcela_numero}</td>
+            <td>MTz ${o.valor_devido.toFixed(2)}</td>
+            <td style="color:var(--accent-yellow)">MTz ${o.juros_atraso.toFixed(2)}</td>
+            <td style="color:var(--accent-red)">MTz ${o.total_devido.toFixed(2)}</td>
+            <td>${o.dias_atraso}</td>
+            <td>${o.data_vencimento}</td>
+            <td><button class="btn btn-sm btn-success" onclick="quickPay(${o.emprestimo_id}, ${o.parcela_numero}, ${o.total_devido})">Pagar</button></td>
+        </tr>
+    `).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:16px;">Nenhuma parcela em atraso</td></tr>';
+
+    document.getElementById('paymentsTable').innerHTML = payments.slice(0, 50).map(p => `
+        <tr>
+            <td>#${p.emprestimo_id}</td>
+            <td>${p.parcela_numero}</td>
+            <td>MTz ${p.valor_devido.toFixed(2)}</td>
+            <td>MTz ${p.valor_pago.toFixed(2)}</td>
+            <td>${p.data_vencimento}</td>
+            <td><span class="badge badge-${p.estado === 'pago' ? 'pago' : p.estado === 'atrasado' ? 'atrasado' : p.estado === 'parcial' ? 'pendente' : p.estado}">${p.estado}</span></td>
+            <td>${p.juros_atraso > 0 ? 'MTz ' + p.juros_atraso.toFixed(2) : '-'}</td>
+        </tr>
+    `).join('');
+}
+
+async function loadInstallmentOptions(loanId) {
+    const res = await fetch(`/api/loans/${loanId}/installments`);
+    const installments = await res.json();
+    return installments.filter(i => i.estado !== 'pago');
+}
+
+function renderInstallments(installments) {
+    document.getElementById('p_installment').innerHTML =
+        installments.map(i => `<option value="${i.parcela_numero}">Parcela ${i.parcela_numero} - MTz ${i.valor_devido.toFixed(2)}</option>`).join('');
+    if (installments.length > 0) {
+        document.getElementById('p_valor').value = installments[0].valor_devido;
+    }
+}
+
+async function loadInstallments() {
+    const loanId = document.getElementById('p_loan').value;
+    if (!loanId) return;
+    const installments = await loadInstallmentOptions(loanId);
+    renderInstallments(installments);
+}
+
+function openPaymentModal() {
+    document.getElementById('paymentModal').classList.add('active');
+    const sel = document.getElementById('p_loan');
+    sel.innerHTML = '<option value="">Selecione...</option>' +
+        (activeLoans.length > 0 ? activeLoans.map(l => `<option value="${l.id}">#${l.id} - ${l.cliente_nome} - MTz ${l.valor.toFixed(2)}</option>`).join('') : '');
+}
+
+function closePaymentModal() { document.getElementById('paymentModal').classList.remove('active'); }
+
+async function savePayment(e) {
+    e.preventDefault();
+    const body = {
+        emprestimo_id: parseInt(document.getElementById('p_loan').value),
+        parcela_numero: parseInt(document.getElementById('p_installment').value),
+        valor: parseFloat(document.getElementById('p_valor').value),
+    };
+    const res = await fetch('/api/payments', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+    });
+    if (res.ok) { closePaymentModal(); loadData(); e.target.reset(); }
+}
+
+async function quickPay(loanId, parcela, total) {
+    const valor = prompt('Valor do pagamento (Total: MTz ' + total.toFixed(2) + '):', total.toFixed(2));
+    if (!valor) return;
+    const body = { emprestimo_id: loanId, parcela_numero: parcela, valor: parseFloat(valor) };
+    await fetch('/api/payments', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+    });
+    loadData();
+}
+
+async function applyLateFees() {
+    if (!confirm('Aplicar juros de atraso a todas as parcelas vencidas?')) return;
+    const res = await fetch('/api/payments/apply-late-fees', {method: 'POST'});
+    const data = await res.json();
+    alert(data.message);
+    loadData();
+}
+
+document.addEventListener('DOMContentLoaded', loadData);
+</script>
+{% endblock %}

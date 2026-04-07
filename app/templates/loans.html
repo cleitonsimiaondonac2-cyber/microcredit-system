@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}Emprestimos - MicroCredito{% endblock %}
+
+{% block content %}
+<div class="page-header" style="display:flex;justify-content:space-between;align-items:center;">
+    <div>
+        <h2>Emprestimos</h2>
+        <p>Gestao de pedidos de emprestimo</p>
+    </div>
+    <button class="btn btn-primary" onclick="openLoanModal()">+ Novo Emprestimo</button>
+</div>
+
+<div class="filter-btns" id="filterBtns">
+    <button class="filter-btn active" onclick="filterLoans(null)">Todos</button>
+    <button class="filter-btn" onclick="filterLoans('pendente')">Pendentes</button>
+    <button class="filter-btn" onclick="filterLoans('aprovado')">Aprovados</button>
+    <button class="filter-btn" onclick="filterLoans('ativo')">Ativos</button>
+    <button class="filter-btn" onclick="filterLoans('atrasado')">Atrasados</button>
+    <button class="filter-btn" onclick="filterLoans('pago')">Pagos</button>
+    <button class="filter-btn" onclick="filterLoans('rejeitado')">Rejeitados</button>
+</div>
+
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>Cliente</th>
+                <th>Valor</th>
+                <th>Juros/Mes</th>
+                <th>Prazo</th>
+                <th>Estado</th>
+                <th>Data</th>
+                <th>Acoes</th>
+            </tr>
+        </thead>
+        <tbody id="loansTable"></tbody>
+    </table>
+</div>
+
+<div class="modal-overlay" id="loanModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3>Novo Emprestimo</h3>
+            <button class="modal-close" onclick="closeLoanModal()">&times;</button>
+        </div>
+        <form onsubmit="saveLoan(event)">
+            <div class="form-group"><label>Cliente *</label><select id="l_cliente" required></select></div>
+            <div class="form-group"><label>Valor (MTz) *</label><input type="number" step="0.01" id="l_valor" required></div>
+            <div class="form-group"><label>Taxa de Juros Mensal (%) *</label><input type="number" step="0.01" id="l_juros" required></div>
+            <div class="form-group"><label>Prazo (meses) *</label><input type="number" id="l_prazo" required></div>
+            <button type="submit" class="btn btn-primary">Solicitar Emprestimo</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let allLoans = [];
+let allClients = [];
+
+async function loadData() {
+    const [lRes, cRes] = await Promise.all([
+        fetch('/api/loans'),
+        fetch('/api/clients'),
+    ]);
+    allLoans = await lRes.json();
+    allClients = await cRes.json();
+    renderLoans(allLoans);
+    populateClientSelect();
+}
+
+function populateClientSelect() {
+    const sel = document.getElementById('l_cliente');
+    sel.innerHTML = '<option value="">Selecione...</option>' +
+        allClients.map(c => `<option value="${c.id}">${c.nome}</option>`).join('');
+}
+
+function renderLoans(loans) {
+    const tbody = document.getElementById('loansTable');
+    tbody.innerHTML = loans.map(l => `
+        <tr>
+            <td>${l.cliente_nome}</td>
+            <td>MTz ${l.valor.toFixed(2)}</td>
+            <td>${(l.taxa_juros_mensal * 100).toFixed(2)}%</td>
+            <td>${l.prazo_meses} meses</td>
+            <td><span class="badge badge-${l.estado}">${l.estado}</span></td>
+            <td>${l.data_solicitacao ? l.data_solicitacao.split('T')[0] : '-'}</td>
+            <td>
+                ${l.estado === 'pendente' ? `
+                    <button class="btn btn-sm btn-success" onclick="approveLoan(${l.id})">Aprovar</button>
+                    <button class="btn btn-sm btn-danger" onclick="rejectLoan(${l.id})">Rejeitar</button>
+                ` : ''}
+                ${l.estado === 'aprovado' ? `
+                    <button class="btn btn-sm btn-primary" onclick="disburseLoan(${l.id})">Desembolsar</button>
+                ` : ''}
+                ${['ativo','atrasado'].includes(l.estado) ? `
+                    <button class="btn btn-sm btn-primary" onclick="viewLoanDetails(${l.id})">Detalhes</button>
+                ` : ''}
+            </td>
+        </tr>
+    `).join('');
+}
+
+function filterLoans(status) {
+    document.querySelectorAll('#filterBtns .filter-btn').forEach(b => b.classList.remove('active'));
+    event.target.classList.add('active');
+    if (status) {
+        renderLoans(allLoans.filter(l => l.estado === status));
+    } else {
+        renderLoans(allLoans);
+    }
+}
+
+function openLoanModal() { document.getElementById('loanModal').classList.add('active'); }
+function closeLoanModal() { document.getElementById('loanModal').classList.remove('active'); }
+
+async function saveLoan(e) {
+    e.preventDefault();
+    const body = {
+        cliente_id: parseInt(document.getElementById('l_cliente').value),
+        valor: parseFloat(document.getElementById('l_valor').value),
+        taxa_juros_mensal: parseFloat(document.getElementById('l_juros').value) / 100,
+        prazo_meses: parseInt(document.getElementById('l_prazo').value),
+    };
+    const res = await fetch('/api/loans', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    alert(`Score Risco: ${data.emprestimo.score_risco}\nDecisao: ${data.emprestimo.decisao}\n\nRazoes:\n${data.emprestimo.razoes.join('\n')}`);
+    closeLoanModal(); loadData(); e.target.reset();
+}
+
+async function approveLoan(id) {
+    await fetch(`/api/loans/${id}/approve`, {method: 'POST'});
+    loadData();
+}
+
+async function rejectLoan(id) {
+    await fetch(`/api/loans/${id}/reject`, {method: 'POST'});
+    loadData();
+}
+
+async function disburseLoan(id) {
+    if (!confirm('Confirmar desembolso deste emprestimo?')) return;
+    const res = await fetch(`/api/loans/${id}/disburse`, {method: 'POST'});
+    const data = await res.json();
+    alert(`Emprestimo desembolsado. ${data.parcelas_criadas} parcelas criadas.`);
+    loadData();
+}
+
+async function viewLoanDetails(id) {
+    const res = await fetch(`/api/loans/${id}`);
+    const loan = await res.json();
+    const iRes = await fetch(`/api/loans/${id}/installments`);
+    const installments = await iRes.json();
+    alert(
+        `Emprestimo #${loan.id}\n` +
+        `Cliente: ${loan.cliente}\n` +
+        `Valor: MTz ${loan.valor}\n` +
+        `Estado: ${loan.estado}\n` +
+        `Pago: MTz ${loan.total_pago}\n` +
+        `Devido: MTz ${loan.total_devido}\n` +
+        `Parcelas: ${loan.parcelas}\n`
+    );
+}
+
+document.addEventListener('DOMContentLoaded', loadData);
+</script>
+{% endblock %}
